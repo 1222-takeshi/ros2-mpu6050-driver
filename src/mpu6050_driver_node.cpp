@@ -92,28 +92,30 @@ static bool isValidCovarianceMatrix(const std::array<double, 9> & covariance)
     }
   }
 
-  // For a symmetric 3x3 matrix, non-negative principal minors are
-  // necessary and sufficient for positive semidefiniteness.
-  const double a = normalized[0];
-  const double b = 0.5 * (normalized[1] + normalized[3]);
-  const double c = 0.5 * (normalized[2] + normalized[6]);
-  const double d = normalized[4];
-  const double e = 0.5 * (normalized[5] + normalized[7]);
-  const double f = normalized[8];
+  // Shift eigenvalues by the tolerance before testing the symmetric part.
+  // The parser has already rejected negative diagonal entries.
+  constexpr long double shift = kRelativeTolerance;
+  long double a = normalized[0] + shift;
+  long double b = 0.5L * (normalized[1] + normalized[3]);
+  long double c = 0.5L * (normalized[2] + normalized[6]);
+  long double d = normalized[4] + shift;
+  long double e = 0.5L * (normalized[5] + normalized[7]);
+  long double f = normalized[8] + shift;
 
-  if (a < -kRelativeTolerance || d < -kRelativeTolerance || f < -kRelativeTolerance) {
-    return false;
+  // Pivot on the largest diagonal to limit cancellation, then check the
+  // 2x2 Schur complement without expanding a near-zero 3x3 determinant.
+  if (d > a) {
+    std::swap(a, d);
+    std::swap(c, e);
   }
-  if (a * d - b * b < -kRelativeTolerance ||
-    a * f - c * c < -kRelativeTolerance ||
-    d * f - e * e < -kRelativeTolerance)
-  {
-    return false;
+  if (f > a) {
+    std::swap(a, f);
+    std::swap(b, e);
   }
-
-  const double determinant =
-    a * (d * f - e * e) - b * (b * f - c * e) + c * (b * e - c * d);
-  return determinant >= -kRelativeTolerance;
+  d -= b * b / a;
+  e -= b * c / a;
+  f -= c * c / a;
+  return d >= 0 && f >= 0 && d * f >= e * e;
 }
 
 Mpu6050Driver::Mpu6050Driver(

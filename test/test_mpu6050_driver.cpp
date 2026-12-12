@@ -1213,6 +1213,46 @@ TEST(Mpu6050DriverTest, ImuMessageAcceptsCovarianceRoundingError)
     0.001 + 5e-15, 0.02, 0.003,
     0.002, 0.003, 0.03,
   });
+  expectCovarianceEquals(msg->linear_acceleration_covariance, std::array<double, 9>{});
+}
+
+TEST(Mpu6050DriverTest, ChecksSmallCovariancesAtDifferentScales)
+{
+  for (const double scale : {1.0, 1e-200, 1e200}) {
+    SCOPED_TRACE(scale);
+    MockI2C mock;
+    const double x = 5e-7 * scale;
+    const std::vector<double> invalid{scale, 0, 0, 0, 0, x, 0, x, 0};
+    const std::vector<double> valid{scale, 0, 0, 0, x, x, 0, x, x};
+    auto opts = optionsWithCovariances(invalid, valid);
+    auto node = std::make_shared<Mpu6050Driver>(testNodeName(), opts, &mock);
+
+    auto msg = spinAndCapture(node);
+    ASSERT_NE(msg, nullptr);
+    expectCovarianceEquals(msg->angular_velocity_covariance, std::array<double, 9>{});
+    expectCovarianceEquals(
+      msg->linear_acceleration_covariance,
+      std::array<double, 9>{scale, 0, 0, 0, x, x, 0, x, x});
+  }
+}
+
+TEST(Mpu6050DriverTest, ChecksCovarianceNearSingularBoundary)
+{
+  MockI2C mock;
+  // All two-axis blocks are PSD, but the full matrix is indefinite.
+  const double x = 1.0 - 1e-7;
+  const double y = 1.0 - 6e-7;
+  const std::vector<double> invalid{1, x, x, x, 1, y, x, y, 1};
+  const std::vector<double> rounded{1, 0, 0, 0, 0, 5e-13, 0, 5e-13, 0};
+  auto opts = optionsWithCovariances(invalid, rounded);
+  auto node = std::make_shared<Mpu6050Driver>(testNodeName(), opts, &mock);
+
+  auto msg = spinAndCapture(node);
+  ASSERT_NE(msg, nullptr);
+  expectCovarianceEquals(msg->angular_velocity_covariance, std::array<double, 9>{});
+  expectCovarianceEquals(
+    msg->linear_acceleration_covariance,
+    std::array<double, 9>{1, 0, 0, 0, 0, 5e-13, 0, 5e-13, 0});
 }
 
 TEST(Mpu6050DriverTest, ImuMessageFallsBackWhenCovarianceIsNotSymmetric)
