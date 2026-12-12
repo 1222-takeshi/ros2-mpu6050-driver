@@ -1,5 +1,7 @@
 # ros2_mpu6050_driver
 
+Japanese: [docs/README.ja.md](docs/README.ja.md)
+
 ROS2 driver for the MPU6050 IMU sensor (accelerometer + gyroscope), designed for use with a Raspberry Pi over I2C.
 
 Development goals and validation milestones for localization and ROS 2 balancing control
