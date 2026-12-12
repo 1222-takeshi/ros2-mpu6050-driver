@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -64,6 +65,58 @@ static constexpr std::array<double, 9> ORIENTATION_NOT_ESTIMATED_COVARIANCE{
 };
 static const std::vector<double> DEFAULT_BIAS(3, 0.0);
 static const std::vector<double> DEFAULT_MEASUREMENT_COVARIANCE(9, 0.0);
+
+static bool isValidCovarianceMatrix(const std::array<double, 9> & covariance)
+{
+  constexpr double kRelativeTolerance = 1e-12;
+  double scale = 0.0;
+  for (const double value : covariance) {
+    scale = std::max(scale, std::fabs(value));
+  }
+  if (scale == 0.0) {
+    return true;  // ROS uses the all-zero matrix for unknown covariance.
+  }
+
+  std::array<double, 9> normalized{};
+  for (std::size_t i = 0; i < covariance.size(); ++i) {
+    normalized[i] = covariance[i] / scale;
+  }
+
+  for (std::size_t row = 0; row < 3; ++row) {
+    for (std::size_t column = row + 1; column < 3; ++column) {
+      if (std::fabs(normalized[row * 3 + column] - normalized[column * 3 + row]) >
+        kRelativeTolerance)
+      {
+        return false;
+      }
+    }
+  }
+
+  // Shift eigenvalues by the tolerance before testing the symmetric part.
+  // The parser has already rejected negative diagonal entries.
+  constexpr long double shift = kRelativeTolerance;
+  long double a = normalized[0] + shift;
+  long double b = 0.5L * (normalized[1] + normalized[3]);
+  long double c = 0.5L * (normalized[2] + normalized[6]);
+  long double d = normalized[4] + shift;
+  long double e = 0.5L * (normalized[5] + normalized[7]);
+  long double f = normalized[8] + shift;
+
+  // Pivot on the largest diagonal to limit cancellation, then check the
+  // 2x2 Schur complement without expanding a near-zero 3x3 determinant.
+  if (d > a) {
+    std::swap(a, d);
+    std::swap(c, e);
+  }
+  if (f > a) {
+    std::swap(a, f);
+    std::swap(b, e);
+  }
+  d -= b * b / a;
+  e -= b * c / a;
+  f -= c * c / a;
+  return d >= 0 && f >= 0 && d * f >= e * e;
+}
 
 Mpu6050Driver::Mpu6050Driver(
   const std::string & node_name,
@@ -470,6 +523,15 @@ std::array<double, 9> Mpu6050Driver::parseCovarianceParameter(
         parameter_name.c_str(), diagonal_index);
       return {};
     }
+  }
+
+  if (!isValidCovarianceMatrix(covariance)) {
+    RCLCPP_ERROR(
+      get_logger(),
+      "Invalid %s covariance matrix; it must be symmetric and positive semidefinite. "
+      "Falling back to unknown covariance.",
+      parameter_name.c_str());
+    return {};
   }
 
   return covariance;
