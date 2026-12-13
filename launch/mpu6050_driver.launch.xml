@@ -10,6 +10,8 @@
   <arg name="angular_velocity_covariance" default="[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]" description="Angular velocity covariance in row-major order" />
   <arg name="linear_acceleration_covariance" default="[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]" description="Linear acceleration covariance in row-major order" />
 
+  <arg name="publisher_qos" default="reliable" description="Publisher QoS preset for output and roll_pitch: reliable or sensor_data" />
+
   <node name="imu_driver" pkg="imu_driver" exec="imu_driver">
     <param name="publish_rate_hz" value="$(var publish_rate_hz)" />
     <param name="frame_id" value="$(var frame_id)" />
@@ -17,6 +19,7 @@
     <param name="linear_acceleration_bias" value="$(var linear_acceleration_bias)" />
     <param name="angular_velocity_covariance" value="$(var angular_velocity_covariance)" />
     <param name="linear_acceleration_covariance" value="$(var linear_acceleration_covariance)" />
+    <param name="publisher_qos" value="$(var publisher_qos)" />
     <remap from="output" to="$(var output_imu_name)"/>
   </node>
 </launch>
