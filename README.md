@@ -122,6 +122,12 @@ The `frame_id` parameter defaults to `imu` and is applied to both `output` and `
 ros2 launch imu_driver mpu6050_driver.launch.xml frame_id:=imu_link
 ```
 
+`publisher_qos` selects the QoS of both `output` and `roll_pitch` at startup (restart to change). The default `reliable` is the existing behavior: `RELIABLE`, `KEEP_LAST` depth 10, `VOLATILE`. `sensor_data` opts in to `rclcpp::SensorDataQoS()`: `BEST_EFFORT`, `KEEP_LAST` depth 5, `VOLATILE`. A `RELIABLE` subscriber does not match a `sensor_data` publisher, so subscribers must use `rclcpp::SensorDataQoS()` (C++), `qos_profile_sensor_data` (`rclpy`) or `--qos-profile sensor_data` (`ros2 topic echo/hz`). `/diagnostics` is unchanged. No hardware comparison has been recorded yet, so the default stays `reliable`.
+
+```sh
+ros2 launch imu_driver mpu6050_driver.launch.xml publisher_qos:=sensor_data
+```
+
 The driver publishes `output` as a relative topic name. The standard launch file remaps it to `/imu/data_raw` by default; when starting the executable directly, use the node namespace or an explicit remap to select the final topic name. `roll_pitch` remains a relative topic name and is normally exposed as `/roll_pitch` in the default namespace.
 
 ### Published Topics
@@ -229,6 +235,7 @@ the default rate before the timer is constructed.
 |-----------|------|---------|-------------|
 | `publish_rate_hz` | double | `100.0` | IMU publish rate in Hz |
 | `frame_id` | string | `imu` | Header frame ID for both `output` and `roll_pitch` messages |
+| `publisher_qos` | string | `reliable` | QoS preset for `output` and `roll_pitch`: `reliable` or `sensor_data`; invalid values log an error and fall back to `reliable` |
 | `angular_velocity_bias` | double[3] | `[0.0, 0.0, 0.0]` | Static gyro bias to subtract from `angular_velocity` in `rad/s` |
 | `linear_acceleration_bias` | double[3] | `[0.0, 0.0, 0.0]` | Static accelerometer bias to subtract from `linear_acceleration` in `m/s^2` |
 | `angular_velocity_covariance` | double[9] | `[0.0, ...]` | Row-major covariance for `angular_velocity`; all-zero means unknown |

@@ -113,6 +113,12 @@ ros2 launch imu_driver mpu6050_driver.launch.xml publish_rate_hz:=200.0
 ros2 launch imu_driver mpu6050_driver.launch.xml frame_id:=imu_link
 ```
 
+`publisher_qos` は `output` と `roll_pitch` の QoS を起動時に選択します（変更には再起動が必要）。デフォルトの `reliable` は従来の動作（`RELIABLE`、`KEEP_LAST` depth 10、`VOLATILE`）です。`sensor_data` を指定すると `rclcpp::SensorDataQoS()`（`BEST_EFFORT`、`KEEP_LAST` depth 5、`VOLATILE`）になります。`RELIABLE` の購読側は `sensor_data` の配信側とマッチしないため、購読側は `rclcpp::SensorDataQoS()`（C++）、`qos_profile_sensor_data`（`rclpy`）、`--qos-profile sensor_data`（`ros2 topic echo/hz`）を使用してください。`/diagnostics` は変更されません。実機での比較結果は未記録のため、デフォルトは `reliable` のままです。
+
+```sh
+ros2 launch imu_driver mpu6050_driver.launch.xml publisher_qos:=sensor_data
+```
+
 ドライバーは `output` を相対トピック名として配信します。標準の launch ファイルではデフォルトで `/imu/data_raw` にリマップします。実行ファイルを直接起動する場合は、ノードの名前空間または明示的なリマップで最終的なトピック名を選択します。`roll_pitch` も相対トピック名で、デフォルトの名前空間では通常 `/roll_pitch` になります。
 
 ### 配信トピック
@@ -198,6 +204,7 @@ ros2 topic echo /imu/data_raw
 |---|---|---|---|
 | `publish_rate_hz` | double | `100.0` | IMU の配信レート（Hz） |
 | `frame_id` | string | `imu` | `output` と `roll_pitch` の両メッセージのヘッダーに設定するフレーム ID |
+| `publisher_qos` | string | `reliable` | `output` と `roll_pitch` の QoS プリセット。`reliable` または `sensor_data`。無効な値はエラーログを出して `reliable` にフォールバック |
 | `angular_velocity_bias` | double[3] | `[0.0, 0.0, 0.0]` | `angular_velocity` から差し引くジャイロの静的バイアス（`rad/s`） |
 | `linear_acceleration_bias` | double[3] | `[0.0, 0.0, 0.0]` | `linear_acceleration` から差し引く加速度計の静的バイアス（`m/s^2`） |
 | `angular_velocity_covariance` | double[9] | `[0.0, ...]` | `angular_velocity` の行優先共分散。全要素が 0 なら不明 |

@@ -24,9 +24,11 @@ from launch_testing.actions import ReadyToTest
 from rcl_interfaces.msg import ParameterType
 from rcl_interfaces.srv import GetParameters
 import rclpy
+from rclpy.qos import ReliabilityPolicy
 
 
 DEFAULTS = {
+    'publisher_qos': 'reliable',
     'frame_id': 'imu',
     'publish_rate_hz': 100.0,
     'angular_velocity_bias': [0.0] * 3,
@@ -35,6 +37,7 @@ DEFAULTS = {
     'linear_acceleration_covariance': [0.0] * 9,
 }
 OVERRIDES = {
+    'publisher_qos': 'sensor_data',
     'frame_id': 'imu_link',
     'publish_rate_hz': 200.0,
     'angular_velocity_bias': [0.001, -0.002, 0.0005],
@@ -109,6 +112,27 @@ class TestLaunchParameters(unittest.TestCase):
                 return
             rclpy.spin_once(self.node, timeout_sec=0.1)
         self.fail(f'No publisher discovered for {topic}')
+
+    def assert_publisher_reliability(self, topic, reliability):
+        deadline = time.monotonic() + 15.0
+        while time.monotonic() < deadline:
+            infos = self.node.get_publishers_info_by_topic(topic)
+            if infos:
+                for info in infos:
+                    self.assertEqual(info.qos_profile.reliability, reliability)
+                return
+            rclpy.spin_once(self.node, timeout_sec=0.1)
+        self.fail(f'No publisher discovered for {topic}')
+
+    def test_publisher_qos_reaches_both_publishers(self):
+        for case, reliability in (
+            ('default_case', ReliabilityPolicy.RELIABLE),
+            ('override_case', ReliabilityPolicy.BEST_EFFORT),
+        ):
+            self.assert_publisher_reliability(f'/{case}/roll_pitch', reliability)
+        self.assert_publisher_reliability('/imu/data_raw', ReliabilityPolicy.RELIABLE)
+        self.assert_publisher_reliability(
+            LAUNCH_TOPIC_OVERRIDES['output_imu_name'], ReliabilityPolicy.BEST_EFFORT)
 
     def test_default_parameter_types_and_values(self):
         self.assert_parameters('default_case', DEFAULTS)

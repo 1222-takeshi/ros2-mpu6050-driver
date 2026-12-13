@@ -30,6 +30,7 @@
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/imu.hpp>
 
+#include "imu_driver/detail/publisher_qos.hpp"
 #include "imu_driver/detail/sample_validation.hpp"
 #include "imu_driver/i2c_interface.hpp"
 #include "imu_driver/mpu6050_driver.hpp"
@@ -83,11 +84,12 @@ public:
 
 static sensor_msgs::msg::Imu::SharedPtr spinAndCapture(
   std::shared_ptr<Mpu6050Driver> node,
-  std::chrono::milliseconds timeout = std::chrono::milliseconds(1000))
+  std::chrono::milliseconds timeout = std::chrono::milliseconds(1000),
+  const rclcpp::QoS & qos = rclcpp::QoS{10})
 {
   sensor_msgs::msg::Imu::SharedPtr received;
   auto sub = node->create_subscription<sensor_msgs::msg::Imu>(
-    "output", rclcpp::QoS{10},
+    "output", qos,
     [&received](sensor_msgs::msg::Imu::SharedPtr msg) {
       received = msg;
     });
@@ -262,6 +264,73 @@ static double diagnosticValueAsDouble(
     return 0.0;
   }
   return std::stod(value->value);
+}
+
+static std::shared_ptr<Mpu6050Driver> makeQosNode(MockI2C * mock, const std::string & qos)
+{
+  rclcpp::NodeOptions options;
+  options.parameter_overrides({rclcpp::Parameter("publisher_qos", qos)});
+  return std::make_shared<Mpu6050Driver>(testNodeName(), options, mock);
+}
+
+static void expectPublisherQos(
+  const std::shared_ptr<Mpu6050Driver> & node, rclcpp::ReliabilityPolicy reliability)
+{
+  for (const char * topic : {"output", "roll_pitch"}) {
+    const auto name = node->get_node_topics_interface()->resolve_topic_name(topic);
+    const auto infos = node->get_publishers_info_by_topic(name);
+    ASSERT_EQ(infos.size(), 1u) << topic;
+    EXPECT_EQ(infos[0].qos_profile().reliability(), reliability) << topic;
+    EXPECT_EQ(infos[0].qos_profile().durability(), rclcpp::DurabilityPolicy::Volatile) << topic;
+  }
+}
+
+TEST(Mpu6050DriverTest, PublisherQosPresetsHaveExpectedHistoryAndDepth)
+{
+  // History and depth are not carried by DDS discovery, so check the preset directly.
+  const auto reliable = imu_driver::detail::resolvePublisherQoS("reliable").get_rmw_qos_profile();
+  EXPECT_EQ(reliable.history, RMW_QOS_POLICY_HISTORY_KEEP_LAST);
+  EXPECT_EQ(reliable.depth, 10u);
+  EXPECT_EQ(reliable.reliability, RMW_QOS_POLICY_RELIABILITY_RELIABLE);
+  EXPECT_EQ(reliable.durability, RMW_QOS_POLICY_DURABILITY_VOLATILE);
+  const auto sensor = imu_driver::detail::resolvePublisherQoS("sensor_data").get_rmw_qos_profile();
+  EXPECT_EQ(sensor.history, RMW_QOS_POLICY_HISTORY_KEEP_LAST);
+  EXPECT_EQ(sensor.depth, 5u);
+  EXPECT_EQ(sensor.reliability, RMW_QOS_POLICY_RELIABILITY_BEST_EFFORT);
+  EXPECT_EQ(sensor.durability, RMW_QOS_POLICY_DURABILITY_VOLATILE);
+}
+
+TEST(Mpu6050DriverTest, PublisherQosDefaultsToReliableAndAcceptsBothSubscribers)
+{
+  MockI2C mock;
+  auto node = std::make_shared<Mpu6050Driver>(testNodeName(), rclcpp::NodeOptions{}, &mock);
+  EXPECT_EQ(node->get_parameter("publisher_qos").as_string(), "reliable");
+  EXPECT_TRUE(node->describe_parameter("publisher_qos").read_only);
+  EXPECT_FALSE(node->set_parameter(rclcpp::Parameter("publisher_qos", "sensor_data")).successful);
+  expectPublisherQos(node, rclcpp::ReliabilityPolicy::Reliable);
+  EXPECT_NE(spinAndCapture(node), nullptr);
+  EXPECT_NE(
+    spinAndCapture(node, std::chrono::milliseconds(1000), rclcpp::SensorDataQoS()), nullptr);
+}
+
+TEST(Mpu6050DriverTest, PublisherQosSensorDataMatchesOnlyBestEffortSubscribers)
+{
+  MockI2C mock;
+  auto node = makeQosNode(&mock, "sensor_data");
+  expectPublisherQos(node, rclcpp::ReliabilityPolicy::BestEffort);
+  EXPECT_NE(
+    spinAndCapture(node, std::chrono::milliseconds(1000), rclcpp::SensorDataQoS()), nullptr);
+  EXPECT_EQ(spinAndCapture(node, std::chrono::milliseconds(200)), nullptr);
+}
+
+TEST(Mpu6050DriverTest, InvalidPublisherQosFallsBackToReliable)
+{
+  for (const char * invalid : {"", "best_effort_typo", "SENSOR_DATA"}) {
+    MockI2C mock;
+    auto node = makeQosNode(&mock, invalid);
+    expectPublisherQos(node, rclcpp::ReliabilityPolicy::Reliable);
+    EXPECT_NE(spinAndCapture(node), nullptr);
+  }
 }
 
 TEST(Mpu6050DriverTest, StartupConfigurationRejectsRuntimeChangesWithoutChangingOutput)

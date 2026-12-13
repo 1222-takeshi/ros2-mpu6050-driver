@@ -26,6 +26,7 @@
 #include <rcl_interfaces/msg/parameter_descriptor.hpp>
 #include <rclcpp/timer.hpp>
 
+#include "imu_driver/detail/publisher_qos.hpp"
 #include "imu_driver/detail/sample_validation.hpp"
 #include "imu_driver/mpu6050_driver.hpp"
 #include "imu_driver/wiringpi_i2c.hpp"
@@ -141,6 +142,15 @@ Mpu6050Driver::Mpu6050Driver(
     RCLCPP_WARN(get_logger(), "frame_id must not be empty; falling back to 'imu'");
     frame_id_ = "imu";
   }
+  const auto publisher_qos_name =
+    declare_parameter<std::string>("publisher_qos", "reliable", startup_only);
+  const auto publisher_qos = imu_driver::detail::resolvePublisherQoS(publisher_qos_name);
+  if (publisher_qos_name != "reliable" && publisher_qos_name != "sensor_data") {
+    RCLCPP_ERROR(
+      get_logger(),
+      "publisher_qos must be 'reliable' or 'sensor_data' (got '%s'); falling back to 'reliable'",
+      publisher_qos_name.c_str());
+  }
   const auto angular_velocity_bias = declare_parameter<std::vector<double>>(
     "angular_velocity_bias", DEFAULT_BIAS, startup_only);
   const auto linear_acceleration_bias = declare_parameter<std::vector<double>>(
@@ -189,9 +199,9 @@ Mpu6050Driver::Mpu6050Driver(
   effective_publish_rate_hz_ = 1.0 / expected_sample_interval_s_;
   sample_interval_tolerance_s_ = expected_sample_interval_s_;
 
-  imu_pub_ = create_publisher<sensor_msgs::msg::Imu>("output", rclcpp::QoS{10});
+  imu_pub_ = create_publisher<sensor_msgs::msg::Imu>("output", publisher_qos);
   roll_pitch_pub_ =
-    create_publisher<geometry_msgs::msg::Vector3Stamped>("roll_pitch", rclcpp::QoS{10});
+    create_publisher<geometry_msgs::msg::Vector3Stamped>("roll_pitch", publisher_qos);
   auto on_timer_ = std::bind(&Mpu6050Driver::onTimer, this);
   timer_ = std::make_shared<rclcpp::GenericTimer<decltype(on_timer_)>>(
     this->get_clock(), std::chrono::milliseconds(period_ms), std::move(on_timer_),
