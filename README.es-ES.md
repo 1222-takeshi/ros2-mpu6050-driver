@@ -161,16 +161,25 @@ Para comprobaciones de temporización en el hardware, ejecute el nodo bajo la ca
 
 ### Parámetros
 
-Los seis parámetros siguientes se aplican solo al iniciar el nodo. Los cambios en tiempo de ejecución se rechazan; reinicie el nodo para aplicar una nueva configuración.
+Los siete parámetros siguientes se aplican solo al iniciar el nodo. Los cambios en tiempo de ejecución se rechazan; reinicie el nodo para aplicar una nueva configuración.
 
 | Parámetro | Tipo | Predeterminado | Descripción |
 |-----------|------|----------------|-------------|
 | `publish_rate_hz` | double | `100.0` | Tasa de publicación de la IMU en Hz |
 | `frame_id` | string | `imu` | Frame ID de los mensajes `output` y `roll_pitch` |
+| `publisher_qos` | string | `reliable` | Perfil QoS de `output` y `roll_pitch`: `reliable` o `sensor_data` |
 | `angular_velocity_bias` | double[3] | `[0.0, 0.0, 0.0]` | Sesgo estático del giro a restar de `angular_velocity` en `rad/s` |
 | `linear_acceleration_bias` | double[3] | `[0.0, 0.0, 0.0]` | Sesgo estático del acelerómetro a restar de `linear_acceleration` en `m/s^2` |
 | `angular_velocity_covariance` | double[9] | `[0.0, ...]` | Covarianza row-major para `angular_velocity`; todo ceros significa desconocido |
 | `linear_acceleration_covariance` | double[9] | `[0.0, ...]` | Covarianza row-major para `linear_acceleration`; todo ceros significa desconocido |
+
+El perfil `reliable` mantiene el comportamiento predeterminado: `RELIABLE`, `KEEP_LAST` con profundidad 10 y `VOLATILE`. Para priorizar la baja latencia, use `sensor_data`, que selecciona `BEST_EFFORT` y profundidad 5:
+
+```sh
+ros2 launch imu_driver mpu6050_driver.launch.xml publisher_qos:=sensor_data
+```
+
+Un suscriptor `RELIABLE` no es compatible con un publisher `sensor_data`; configure el suscriptor con el perfil de datos del sensor. El valor se aplica a `output` y `roll_pitch`, y se conserva durante el arranque del nodo.
 
 Los desfases de sesgo se aplican después del escalado bruto del sensor y la conversión a unidades SI:
 
