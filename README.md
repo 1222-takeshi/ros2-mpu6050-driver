@@ -223,7 +223,7 @@ accelerometer-only diagnostic in degrees, with its documented motion limitations
 
 ### Parameters
 
-The six driver parameters below are **startup-only**. Launch overrides are supported;
+The seven driver parameters below are **startup-only**. Launch overrides are supported;
 runtime changes (`ros2 param set`, including atomic updates) are rejected. Restart the
 node to apply a new configuration. Hardware diagnostics report `Parameter lifecycle`.
 Existing startup validation/fallback behavior and the effective-rate diagnostics are
