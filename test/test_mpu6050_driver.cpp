@@ -78,9 +78,22 @@ public:
 };
 
 // ---------------------------------------------------------------------------
-// Helper: spin the node until a message arrives or timeout elapses.
+// Helper: spin the node until a condition is met or timeout elapses.
 // The driver timer fires at publish_rate_hz (default 100 Hz = 10 ms); we wait up to 1 s.
 // ---------------------------------------------------------------------------
+
+template<typename Predicate>
+static void spinUntil(
+  const std::shared_ptr<Mpu6050Driver> & node,
+  Predicate predicate,
+  std::chrono::milliseconds timeout)
+{
+  const auto deadline = std::chrono::steady_clock::now() + timeout;
+  while (!predicate() && std::chrono::steady_clock::now() < deadline) {
+    rclcpp::spin_some(node);
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+}
 
 static sensor_msgs::msg::Imu::SharedPtr spinAndCapture(
   std::shared_ptr<Mpu6050Driver> node,
@@ -94,11 +107,7 @@ static sensor_msgs::msg::Imu::SharedPtr spinAndCapture(
       received = msg;
     });
 
-  auto deadline = std::chrono::steady_clock::now() + timeout;
-  while (!received && std::chrono::steady_clock::now() < deadline) {
-    rclcpp::spin_some(node);
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));
-  }
+  spinUntil(node, [&received]() {return received != nullptr;}, timeout);
   return received;
 }
 
@@ -121,11 +130,7 @@ static bool spinAndCaptureDiagnosticStatus(
       }
     });
 
-  auto deadline = std::chrono::steady_clock::now() + timeout;
-  while (!found && std::chrono::steady_clock::now() < deadline) {
-    rclcpp::spin_some(node);
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));
-  }
+  spinUntil(node, [&found]() {return found;}, timeout);
   return found;
 }
 
@@ -140,11 +145,7 @@ static geometry_msgs::msg::Vector3Stamped::SharedPtr spinAndCaptureRollPitch(
       received = msg;
     });
 
-  auto deadline = std::chrono::steady_clock::now() + timeout;
-  while (!received && std::chrono::steady_clock::now() < deadline) {
-    rclcpp::spin_some(node);
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));
-  }
+  spinUntil(node, [&received]() {return received != nullptr;}, timeout);
   return received;
 }
 
