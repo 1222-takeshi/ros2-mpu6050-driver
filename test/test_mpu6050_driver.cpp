@@ -171,13 +171,10 @@ static CapturedImuAndRollPitch spinAndCaptureImuAndRollPitch(
       received.roll_pitch = msg;
     });
 
-  auto deadline = std::chrono::steady_clock::now() + timeout;
-  while ((!received.imu || !received.roll_pitch) &&
-    std::chrono::steady_clock::now() < deadline)
-  {
-    rclcpp::spin_some(node);
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));
-  }
+  spinUntil(
+    node,
+    [&received]() {return received.imu != nullptr && received.roll_pitch != nullptr;},
+    timeout);
   return received;
 }
 
