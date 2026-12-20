@@ -328,10 +328,15 @@ bool Mpu6050Driver::read2data(int fd, unsigned int reg, float * value)
     return false;
   }
 
-  const int raw_value = (h_value << 8) + l_value;
+  constexpr int kSigned16BitThreshold = 1 << 15;
+  constexpr int kUnsigned16BitRange = 1 << 16;
+  const int raw_value = (h_value << 8) | l_value;
   // Convert from unsigned 16-bit to signed using two's complement.
-  // Values >= 32768 (0x8000) represent negative numbers.
-  *value = static_cast<float>(raw_value >= 32768 ? raw_value - 65536 : raw_value);
+  // Keep the arithmetic in a wider signed type so the conversion is
+  // well-defined on every supported platform.
+  const int signed_value =
+    raw_value >= kSigned16BitThreshold ? raw_value - kUnsigned16BitRange : raw_value;
+  *value = static_cast<float>(signed_value);
   return true;
 }
 
