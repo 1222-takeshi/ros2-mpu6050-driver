@@ -16,6 +16,7 @@
 
 #include <array>
 #include <chrono>
+#include <cstdint>
 #include <cmath>
 #include <limits>
 #include <map>
@@ -68,6 +69,12 @@ public:
   {
     written_regs[reg] = data;
     return write_return_value;
+  }
+
+  void setReg16(int reg, std::uint16_t raw_value)
+  {
+    reg_values[reg] = static_cast<int>(raw_value >> 8);
+    reg_values[reg + 1] = static_cast<int>(raw_value & 0xFF);
   }
 
   void close(int fd) override
@@ -987,13 +994,13 @@ TEST(Mpu6050DriverTest, DefaultBiasOffsetsPreservePublishedImuValues)
 {
   MockI2C mock;
   // Accel X/Y/Z: 0.25g, 0.5g, 1.0g.
-  mock.reg_values[0x3b] = 0x10; mock.reg_values[0x3c] = 0x00;
-  mock.reg_values[0x3d] = 0x20; mock.reg_values[0x3e] = 0x00;
-  mock.reg_values[0x3f] = 0x40; mock.reg_values[0x40] = 0x00;
+  mock.setReg16(0x3b, 0x1000);
+  mock.setReg16(0x3d, 0x2000);
+  mock.setReg16(0x3f, 0x4000);
   // Gyro X/Y/Z: 1, 2, 3 deg/s.
-  mock.reg_values[0x43] = 0x00; mock.reg_values[0x44] = 0x83;
-  mock.reg_values[0x45] = 0x01; mock.reg_values[0x46] = 0x06;
-  mock.reg_values[0x47] = 0x01; mock.reg_values[0x48] = 0x89;
+  mock.setReg16(0x43, 0x0083);
+  mock.setReg16(0x45, 0x0106);
+  mock.setReg16(0x47, 0x0189);
   rclcpp::NodeOptions opts;
   auto node = std::make_shared<Mpu6050Driver>(testNodeName(), opts, &mock);
 
@@ -1011,9 +1018,9 @@ TEST(Mpu6050DriverTest, AngularVelocityBiasOffsetsAreSubtracted)
 {
   MockI2C mock;
   // Gyro X/Y/Z: 1, 2, -1 deg/s.
-  mock.reg_values[0x43] = 0x00; mock.reg_values[0x44] = 0x83;
-  mock.reg_values[0x45] = 0x01; mock.reg_values[0x46] = 0x06;
-  mock.reg_values[0x47] = 0xFF; mock.reg_values[0x48] = 0x7D;
+  mock.setReg16(0x43, 0x0083);
+  mock.setReg16(0x45, 0x0106);
+  mock.setReg16(0x47, 0xFF7D);
   auto opts = optionsWithBiases(
     {0.001, -0.002, 0.003},
     {0.0, 0.0, 0.0});
@@ -1030,9 +1037,9 @@ TEST(Mpu6050DriverTest, LinearAccelerationBiasOffsetsAreSubtracted)
 {
   MockI2C mock;
   // Accel X/Y/Z: 0.25g, -0.25g, 1.0g.
-  mock.reg_values[0x3b] = 0x10; mock.reg_values[0x3c] = 0x00;
-  mock.reg_values[0x3d] = 0xF0; mock.reg_values[0x3e] = 0x00;
-  mock.reg_values[0x3f] = 0x40; mock.reg_values[0x40] = 0x00;
+  mock.setReg16(0x3b, 0x1000);
+  mock.setReg16(0x3d, 0xF000);
+  mock.setReg16(0x3f, 0x4000);
   auto opts = optionsWithBiases(
     {0.0, 0.0, 0.0},
     {0.10, -0.20, 0.30});
@@ -1049,9 +1056,9 @@ TEST(Mpu6050DriverTest, BiasOffsetsFallBackWhenSizeIsInvalid)
 {
   MockI2C mock;
   // Gyro X: 1 deg/s.
-  mock.reg_values[0x43] = 0x00; mock.reg_values[0x44] = 0x83;
+  mock.setReg16(0x43, 0x0083);
   // Accel X: 0.25g.
-  mock.reg_values[0x3b] = 0x10; mock.reg_values[0x3c] = 0x00;
+  mock.setReg16(0x3b, 0x1000);
   auto opts = optionsWithBiases(
     {0.010},
     {0.10, 0.0, 0.0});
@@ -1067,9 +1074,9 @@ TEST(Mpu6050DriverTest, BiasOffsetsFallBackWhenValueIsNonFinite)
 {
   MockI2C mock;
   // Gyro X: 1 deg/s.
-  mock.reg_values[0x43] = 0x00; mock.reg_values[0x44] = 0x83;
+  mock.setReg16(0x43, 0x0083);
   // Accel X: 0.25g.
-  mock.reg_values[0x3b] = 0x10; mock.reg_values[0x3c] = 0x00;
+  mock.setReg16(0x3b, 0x1000);
   auto opts = optionsWithBiases(
     {0.010, 0.0, 0.0},
     {std::numeric_limits<double>::quiet_NaN(), 0.0, 0.0});
@@ -1393,17 +1400,17 @@ TEST(Mpu6050DriverTest, AllAxesPublishedCorrectly)
   // Set distinct values on all 6 axes to verify they are mapped correctly.
   MockI2C mock;
   // Accel X: raw = 0x0200 = 512  => 512  / 16384.0 = 0.03125 g
-  mock.reg_values[0x3b] = 0x02; mock.reg_values[0x3c] = 0x00;
+  mock.setReg16(0x3b, 0x0200);
   // Accel Y: raw = 0x0400 = 1024 => 1024 / 16384.0 = 0.0625 g
-  mock.reg_values[0x3d] = 0x04; mock.reg_values[0x3e] = 0x00;
+  mock.setReg16(0x3d, 0x0400);
   // Accel Z: raw = 0x0800 = 2048 => 2048 / 16384.0 = 0.125 g
-  mock.reg_values[0x3f] = 0x08; mock.reg_values[0x40] = 0x00;
+  mock.setReg16(0x3f, 0x0800);
   // Gyro X: raw = 0x0083 = 131   => 131  / 131.0   = 1.0 deg/s
-  mock.reg_values[0x43] = 0x00; mock.reg_values[0x44] = 0x83;
+  mock.setReg16(0x43, 0x0083);
   // Gyro Y: raw = 0x0106 = 262   => 262  / 131.0   = 2.0 deg/s
-  mock.reg_values[0x45] = 0x01; mock.reg_values[0x46] = 0x06;
+  mock.setReg16(0x45, 0x0106);
   // Gyro Z: raw = 0x0189 = 393   => 393  / 131.0   = 3.0 deg/s
-  mock.reg_values[0x47] = 0x01; mock.reg_values[0x48] = 0x89;
+  mock.setReg16(0x47, 0x0189);
 
   rclcpp::NodeOptions opts;
   auto node = std::make_shared<Mpu6050Driver>(testNodeName(), opts, &mock);
