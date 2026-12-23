@@ -28,36 +28,19 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - uses: ros-tooling/setup-ros@v0.7
-        with:
-          required-ros-distributions: humble
-
-      # Place the colcon workspace outside the checkout root so that
-      # ament_lint tools do not traverse into build/install artifacts when they
-      # scan source files (which happens when ros_ws is a sub-directory of the
-      # checkout).  Also export PYTHONPATH / AMENT_PREFIX_PATH so that all
-      # subsequent steps — including CTest sub-processes — can find ament
-      # Python modules (e.g. ament_cmake_test).
-      - name: Setup workspace and export environment
-        run: |
-          TASK_ROS_WS="$(mktemp -d "${RUNNER_TEMP}/imu_ws.XXXXXX")"
-          echo "ROS_WS=${TASK_ROS_WS}" >> "$GITHUB_ENV"
-          mkdir -p "${TASK_ROS_WS}/src"
-          ln -s "$GITHUB_WORKSPACE" "${TASK_ROS_WS}/src/imu_driver"
-          source /opt/ros/humble/setup.bash
-          echo "PYTHONPATH=$PYTHONPATH" >> "$GITHUB_ENV"
-          echo "AMENT_PREFIX_PATH=$AMENT_PREFIX_PATH" >> "$GITHUB_ENV"
-
       # Cache only rosdep metadata and downloaded APT packages. Colcon
       # build/install trees are intentionally not cached, so every run still
       # performs a clean build against the checked-out sources.
+      # These steps run before setup-ros because it downloads almost all APT
+      # packages used by this job.
       # The exact key (no restore-keys) invalidates on Ubuntu, ROS distro,
-      # CPU architecture and package.xml changes; any package.xml edit changes
-      # the dependency hash conservatively.
+      # CPU architecture and dependency definition changes. The definitions are
+      # package.xml and this workflow (image digest and setup-ros inputs).
       - name: Compute dependency cache key
         id: dep_cache_key
         run: |
-          dependency_hash="$(sha256sum package.xml | awk '{print $1}')"
+          dependency_hash="$(cat package.xml .github/workflows/ci.yml |
+            sha256sum | awk '{print $1}')"
           ubuntu_version="$(. /etc/os-release && printf '%s' "${VERSION_ID}")"
           architecture="$(uname -m)"
           key="${DEPENDENCY_CACHE_VERSION}-rosdep-apt"
@@ -87,6 +70,34 @@ jobs:
             ${{ steps.dep_cache_key.outputs.rosdep_dir }}
             /var/cache/apt/archives
           key: ${{ steps.dep_cache_key.outputs.key }}
+
+      - name: Start setup-ros timer
+        run: echo "SETUP_ROS_START=$(date +%s)" >> "$GITHUB_ENV"
+
+      - uses: ros-tooling/setup-ros@v0.7
+        with:
+          required-ros-distributions: humble
+
+      - name: Record setup-ros duration
+        id: setup_ros
+        run: |
+          echo "seconds=$(($(date +%s) - SETUP_ROS_START))" >> "$GITHUB_OUTPUT"
+
+      # Place the colcon workspace outside the checkout root so that
+      # ament_lint tools do not traverse into build/install artifacts when they
+      # scan source files (which happens when ros_ws is a sub-directory of the
+      # checkout).  Also export PYTHONPATH / AMENT_PREFIX_PATH so that all
+      # subsequent steps — including CTest sub-processes — can find ament
+      # Python modules (e.g. ament_cmake_test).
+      - name: Setup workspace and export environment
+        run: |
+          TASK_ROS_WS="$(mktemp -d "${RUNNER_TEMP}/imu_ws.XXXXXX")"
+          echo "ROS_WS=${TASK_ROS_WS}" >> "$GITHUB_ENV"
+          mkdir -p "${TASK_ROS_WS}/src"
+          ln -s "$GITHUB_WORKSPACE" "${TASK_ROS_WS}/src/imu_driver"
+          source /opt/ros/humble/setup.bash
+          echo "PYTHONPATH=$PYTHONPATH" >> "$GITHUB_ENV"
+          echo "AMENT_PREFIX_PATH=$AMENT_PREFIX_PATH" >> "$GITHUB_ENV"
 
       - name: Install ROS dependencies
         id: deps
@@ -158,6 +169,7 @@ jobs:
           CACHE_HIT: ${{ steps.dep_cache.outputs.cache-hit }}
           CACHE_RESTORE_OUTCOME: ${{ steps.dep_cache.outcome }}
           CACHE_SAVE_OUTCOME: ${{ steps.dep_cache_save.outcome }}
+          SETUP_ROS_SECONDS: ${{ steps.setup_ros.outputs.seconds }}
           DEPENDENCY_SECONDS: ${{ steps.deps.outputs.seconds }}
           BUILD_SECONDS: ${{ steps.build.outputs.seconds }}
           TEST_SECONDS: ${{ steps.test.outputs.seconds }}
@@ -173,6 +185,7 @@ jobs:
             echo ""
             echo "| Stage | Duration (s) |"
             echo "| --- | ---: |"
+            echo "| setup-ros | ${SETUP_ROS_SECONDS:-n/a} |"
             echo "| Dependency install | ${DEPENDENCY_SECONDS:-n/a} |"
             echo "| Build | ${BUILD_SECONDS:-n/a} |"
             echo "| Test | ${TEST_SECONDS:-n/a} |"
