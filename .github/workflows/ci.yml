@@ -63,7 +63,7 @@ jobs:
       # install step run the original cold path when cache-hit is not true.
       - name: Restore rosdep and APT cache
         id: dep_cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         continue-on-error: true
         with:
           path: |
@@ -125,7 +125,7 @@ jobs:
           always() &&
           steps.dep_cache.outputs.cache-hit != 'true' &&
           steps.deps.outcome == 'success'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         continue-on-error: true
         with:
           path: |
