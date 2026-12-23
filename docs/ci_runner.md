@@ -16,6 +16,40 @@ directory. Test results are uploaded even on failure, then that job's temporary
 workspace is removed. Check PR and post-merge `main` runs for the ARM64 runner,
 all test/lint results, artifact upload, and workspace cleanup.
 
+## Dependency cache
+
+The CI job caches only dependency-resolution artifacts: the rosdep sources
+cache (`~/.ros/rosdep`) and downloaded APT packages
+(`/var/cache/apt/archives`). Colcon `build/` and `install/` trees are
+intentionally not cached, so every run still performs a clean build and
+validates the checked-out commit, CMake configuration, compiler, and package
+definitions.
+
+The cache key is
+`<DEPENDENCY_CACHE_VERSION>-rosdep-apt-ubuntu-<VERSION_ID>-ros-<ROS_DISTRO>-<arch>-<sha256(package.xml)>`,
+where the Ubuntu version comes from the container's `/etc/os-release`, the
+architecture from `uname -m`, and the hash from `package.xml`. The workflow uses
+exact keys without `restore-keys`, so changes to Ubuntu, ROS, ARM64
+architecture, or dependency definitions never reuse an old cache. Any
+`package.xml` change invalidates the dependency hash conservatively. Bump
+`DEPENDENCY_CACHE_VERSION` when the cached layout or rosdep metadata policy
+changes.
+
+On a warm hit, `rosdep update` is skipped and APT reuses the downloaded
+packages; `rosdep install --from-paths src --ignore-src -y`, the clean build,
+and the test steps remain unchanged. On a cache miss, or if the cache
+restore/save action fails (`continue-on-error`), the job falls back to the
+original cold `rosdep update` and `rosdep install` path. APT package lists are
+deliberately not cached to avoid stale repository indexes. The job disables the
+container's `docker-clean` APT hook so downloaded `.deb` files survive until
+the cache save step.
+
+Each run writes stage timings (dependency install, build, test), cache status
+(hit/miss and restore/save outcome), and the cache key to the GitHub Actions job
+summary for cold-versus-warm comparison. When changing this cache policy,
+compare at least two cold and two warm runs on the same ARM64 Ubuntu 22.04 +
+ROS 2 Humble image, and confirm that changing `package.xml` produces a new key.
+
 After successful migration checks, retire the driver-specific DGX runner
 `mpu6050-driver-dgx-spark` and its user service. The inverted-pendulum runner is
 independent and remains enabled.
