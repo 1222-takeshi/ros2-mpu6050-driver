@@ -105,24 +105,21 @@ class TestLaunchParameters(unittest.TestCase):
                     self.assertEqual(value.type, ParameterType.PARAMETER_DOUBLE)
                     self.assertEqual(value.double_value, expected[name])
 
-    def assert_publisher(self, topic):
-        deadline = time.monotonic() + 15.0
-        while time.monotonic() < deadline:
-            if self.node.get_publishers_info_by_topic(topic):
-                return
-            rclpy.spin_once(self.node, timeout_sec=0.1)
-        self.fail(f'No publisher discovered for {topic}')
-
-    def assert_publisher_reliability(self, topic, reliability):
+    def get_publishers_or_fail(self, topic):
         deadline = time.monotonic() + 15.0
         while time.monotonic() < deadline:
             infos = self.node.get_publishers_info_by_topic(topic)
             if infos:
-                for info in infos:
-                    self.assertEqual(info.qos_profile.reliability, reliability)
-                return
+                return infos
             rclpy.spin_once(self.node, timeout_sec=0.1)
         self.fail(f'No publisher discovered for {topic}')
+
+    def assert_publisher(self, topic):
+        self.get_publishers_or_fail(topic)
+
+    def assert_publisher_reliability(self, topic, reliability):
+        for info in self.get_publishers_or_fail(topic):
+            self.assertEqual(info.qos_profile.reliability, reliability)
 
     def test_publisher_qos_reaches_both_publishers(self):
         for case, reliability in (
