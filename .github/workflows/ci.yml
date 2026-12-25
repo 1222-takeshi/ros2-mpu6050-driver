@@ -23,12 +23,65 @@ jobs:
       ROS_DISTRO: humble
       # Ubuntu 22.04 ships cppcheck 2.7, which ament otherwise skips.
       AMENT_CPPCHECK_ALLOW_SLOW_VERSIONS: "1"
+      # Bump when the rosdep/APT cache layout or metadata policy changes.
+      DEPENDENCY_CACHE_VERSION: "v1"
     steps:
       - uses: actions/checkout@v5
+
+      # Cache only rosdep metadata and downloaded APT packages. Colcon
+      # build/install trees are intentionally not cached, so every run still
+      # performs a clean build against the checked-out sources.
+      # These steps run before setup-ros because it downloads almost all APT
+      # packages used by this job.
+      # The exact key (no restore-keys) invalidates on Ubuntu, ROS distro,
+      # CPU architecture and dependency definition changes. The definitions are
+      # package.xml and this workflow (image digest and setup-ros inputs).
+      - name: Compute dependency cache key
+        id: dep_cache_key
+        run: |
+          dependency_hash="$(cat package.xml .github/workflows/ci.yml |
+            sha256sum | awk '{print $1}')"
+          ubuntu_version="$(. /etc/os-release && printf '%s' "${VERSION_ID}")"
+          architecture="$(uname -m)"
+          key="${DEPENDENCY_CACHE_VERSION}-rosdep-apt"
+          key="${key}-ubuntu-${ubuntu_version}-ros-${ROS_DISTRO}"
+          key="${key}-${architecture}-${dependency_hash}"
+          echo "key=${key}" >> "$GITHUB_OUTPUT"
+          echo "rosdep_dir=${HOME}/.ros/rosdep" >> "$GITHUB_OUTPUT"
+
+      # Keep downloaded .deb files so the cache save step can reuse them on the
+      # next warm run. The base image otherwise deletes APT downloads via this
+      # hook at the end of every install.
+      - name: Preserve APT downloads for cache
+        run: |
+          if [[ -f /etc/apt/apt.conf.d/docker-clean ]]; then
+            mv /etc/apt/apt.conf.d/docker-clean \
+              /etc/apt/apt.conf.d/docker-clean.disabled
+          fi
+
+      # A cache outage must not fail the job: continue on error and let the
+      # install step run the original cold path when cache-hit is not true.
+      - name: Restore rosdep and APT cache
+        id: dep_cache
+        uses: actions/cache/restore@v5
+        continue-on-error: true
+        with:
+          path: |
+            ${{ steps.dep_cache_key.outputs.rosdep_dir }}
+            /var/cache/apt/archives
+          key: ${{ steps.dep_cache_key.outputs.key }}
+
+      - name: Start setup-ros timer
+        run: echo "SETUP_ROS_START=$(date +%s)" >> "$GITHUB_ENV"
 
       - uses: ros-tooling/setup-ros@v0.7
         with:
           required-ros-distributions: humble
+
+      - name: Record setup-ros duration
+        id: setup_ros
+        run: |
+          echo "seconds=$(($(date +%s) - SETUP_ROS_START))" >> "$GITHUB_OUTPUT"
 
       # Place the colcon workspace outside the checkout root so that
       # ament_lint tools do not traverse into build/install artifacts when they
@@ -47,14 +100,47 @@ jobs:
           echo "AMENT_PREFIX_PATH=$AMENT_PREFIX_PATH" >> "$GITHUB_ENV"
 
       - name: Install ROS dependencies
+        id: deps
+        env:
+          DEP_CACHE_HIT: ${{ steps.dep_cache.outputs.cache-hit }}
+          ROSDEP_DIR: ${{ steps.dep_cache_key.outputs.rosdep_dir }}
         run: |
+          start=$SECONDS
+          record_duration() {
+            echo "seconds=$((SECONDS - start))" >> "$GITHUB_OUTPUT"
+          }
+          trap record_duration EXIT
           source /opt/ros/humble/setup.bash
-          rosdep update
+          if [[ "${DEP_CACHE_HIT}" == "true" && -d "${ROSDEP_DIR}" ]]; then
+            echo "Using restored rosdep cache at ${ROSDEP_DIR}"
+          else
+            rosdep update
+          fi
           cd "$ROS_WS"
           rosdep install --from-paths src --ignore-src -y
 
+      - name: Save rosdep and APT cache
+        id: dep_cache_save
+        if: >-
+          always() &&
+          steps.dep_cache.outputs.cache-hit != 'true' &&
+          steps.deps.outcome == 'success'
+        uses: actions/cache/save@v5
+        continue-on-error: true
+        with:
+          path: |
+            ${{ steps.dep_cache_key.outputs.rosdep_dir }}
+            /var/cache/apt/archives
+          key: ${{ steps.dep_cache_key.outputs.key }}
+
       - name: Build
+        id: build
         run: |
+          start=$SECONDS
+          record_duration() {
+            echo "seconds=$((SECONDS - start))" >> "$GITHUB_OUTPUT"
+          }
+          trap record_duration EXIT
           source /opt/ros/humble/setup.bash
           cd "$ROS_WS"
           colcon build \
@@ -62,7 +148,13 @@ jobs:
             --cmake-args -DBUILD_TESTING=ON
 
       - name: Test
+        id: test
         run: |
+          start=$SECONDS
+          record_duration() {
+            echo "seconds=$((SECONDS - start))" >> "$GITHUB_OUTPUT"
+          }
+          trap record_duration EXIT
           source /opt/ros/humble/setup.bash
           cd "$ROS_WS"
           source install/setup.bash
@@ -70,6 +162,39 @@ jobs:
             --packages-select imu_driver \
             --event-handlers console_cohesion+
           colcon test-result --verbose
+
+      - name: Report stage timings
+        if: always()
+        env:
+          CACHE_HIT: ${{ steps.dep_cache.outputs.cache-hit }}
+          CACHE_RESTORE_OUTCOME: ${{ steps.dep_cache.outcome }}
+          CACHE_SAVE_OUTCOME: ${{ steps.dep_cache_save.outcome }}
+          SETUP_ROS_SECONDS: ${{ steps.setup_ros.outputs.seconds }}
+          DEPENDENCY_SECONDS: ${{ steps.deps.outputs.seconds }}
+          BUILD_SECONDS: ${{ steps.build.outputs.seconds }}
+          TEST_SECONDS: ${{ steps.test.outputs.seconds }}
+          CACHE_KEY: ${{ steps.dep_cache_key.outputs.key }}
+        run: |
+          if [[ "${CACHE_HIT:-}" == "true" ]]; then
+            cache_status="hit"
+          else
+            cache_status="miss"
+          fi
+          {
+            echo "## CI stage timings"
+            echo ""
+            echo "| Stage | Duration (s) |"
+            echo "| --- | ---: |"
+            echo "| setup-ros | ${SETUP_ROS_SECONDS:-n/a} |"
+            echo "| Dependency install | ${DEPENDENCY_SECONDS:-n/a} |"
+            echo "| Build | ${BUILD_SECONDS:-n/a} |"
+            echo "| Test | ${TEST_SECONDS:-n/a} |"
+            echo ""
+            echo "- Dependency cache: ${cache_status}"
+            echo "  - restore outcome: ${CACHE_RESTORE_OUTCOME:-skipped}"
+            echo "  - save outcome: ${CACHE_SAVE_OUTCOME:-skipped}"
+            echo "- Dependency cache key: \`${CACHE_KEY}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload test results
         uses: actions/upload-artifact@v6
