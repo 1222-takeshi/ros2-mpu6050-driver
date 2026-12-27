@@ -683,7 +683,8 @@ TEST(Mpu6050DriverTest, FallsBackToDefaultPublishRateWhenNonFinite)
     std::numeric_limits<double>::quiet_NaN(),
     std::numeric_limits<double>::infinity(),
     -std::numeric_limits<double>::infinity(),
-  }) {
+  })
+  {
     SCOPED_TRACE(invalid_rate);
     MockI2C mock;
     auto opts = optionsWithPublishRate(invalid_rate);
