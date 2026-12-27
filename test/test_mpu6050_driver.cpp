@@ -677,6 +677,27 @@ TEST(Mpu6050DriverTest, PublishesDataDiagnosticTimingFieldsAfterSamples)
   EXPECT_DOUBLE_EQ(diagnosticValueAsDouble(status, "Sample interval tolerance sec"), 0.01);
 }
 
+TEST(Mpu6050DriverTest, FallsBackToDefaultPublishRateWhenNonFinite)
+{
+  for (const double invalid_rate : {
+    std::numeric_limits<double>::quiet_NaN(),
+    std::numeric_limits<double>::infinity(),
+    -std::numeric_limits<double>::infinity(),
+  })
+  {
+    SCOPED_TRACE(invalid_rate);
+    MockI2C mock;
+    auto opts = optionsWithPublishRate(invalid_rate);
+    auto node = std::make_shared<Mpu6050Driver>(testNodeName(), opts, &mock);
+
+    ASSERT_NE(spinAndCapture(node), nullptr);
+
+    diagnostic_msgs::msg::DiagnosticStatus status;
+    ASSERT_TRUE(spinAndCaptureDiagnosticStatus(node, "Data Status", &status));
+    EXPECT_DOUBLE_EQ(diagnosticValueAsDouble(status, "Configured publish_rate_hz"), 100.0);
+    EXPECT_DOUBLE_EQ(diagnosticValueAsDouble(status, "Effective publish_rate_hz"), 100.0);
+  }
+}
 TEST(Mpu6050DriverTest, FallsBackWhenPublishRateIsTooSmallForTimer)
 {
   MockI2C mock;
