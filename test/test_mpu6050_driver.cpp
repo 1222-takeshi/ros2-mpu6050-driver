@@ -694,9 +694,9 @@ TEST(Mpu6050DriverTest, FallsBackToDefaultPublishRateForInvalidValues)
     std::shared_ptr<Mpu6050Driver> node;
 
     ASSERT_NO_THROW(
-      {
-        node = std::make_shared<Mpu6050Driver>(testNodeName(), opts, &mock);
-      });
+    {
+      node = std::make_shared<Mpu6050Driver>(testNodeName(), opts, &mock);
+    });
     ASSERT_NE(spinAndCapture(node), nullptr);
 
     diagnostic_msgs::msg::DiagnosticStatus status;
