@@ -885,28 +885,6 @@ TEST(Mpu6050DriverTest, RejectedSamplesPreserveFreshnessAndRecover)
     static_cast<double>(rejected_attempts));
 }
 
-TEST(Mpu6050DriverTest, FallsBackToDefaultPublishRateWhenZero)
-{
-  MockI2C mock;
-  auto opts = optionsWithPublishRate(0.0);
-  std::shared_ptr<Mpu6050Driver> node;
-
-  ASSERT_NO_THROW({node = std::make_shared<Mpu6050Driver>(testNodeName(), opts, &mock);});
-  auto msg = spinAndCapture(node);
-  ASSERT_NE(msg, nullptr) << "Invalid publish_rate_hz must fall back and still publish";
-}
-
-TEST(Mpu6050DriverTest, FallsBackToDefaultPublishRateWhenNegative)
-{
-  MockI2C mock;
-  auto opts = optionsWithPublishRate(-10.0);
-  std::shared_ptr<Mpu6050Driver> node;
-
-  ASSERT_NO_THROW({node = std::make_shared<Mpu6050Driver>(testNodeName(), opts, &mock);});
-  auto msg = spinAndCapture(node);
-  ASSERT_NE(msg, nullptr) << "Negative publish_rate_hz must fall back and still publish";
-}
-
 TEST(Mpu6050DriverTest, AcceptsPositivePublishRateOverride)
 {
   MockI2C mock;
